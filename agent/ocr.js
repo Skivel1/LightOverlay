@@ -1,30 +1,47 @@
 "use strict";
-// Lee el oro de los dos equipos desde el HUD de espectador de League.
-// Captura la pantalla, recorta las dos regiones del oro, las amplia 4x, las binariza
-// y las pasa por tesseract. Exporta start({ intervalMs, screen, onGold, onError }) -> stop().
+// Lee el oro de los dos equipos desde el HUD de espectador de League of Legends.
+//
+// Como funciona: captura el monitor del juego, recorta las dos regiones donde el HUD
+// muestra el oro, las amplia 4x por vecino mas cercano, las binariza (blanco/negro) y
+// pasa cada una por tesseract en modo "una sola linea". Devuelve { left, right } en oro
+// absoluto, o no publica nada si alguna lectura no es creible.
+//
+// Requiere: npm i tesseract.js screenshot-desktop pngjs
+//
+// Uso:
+//   const ocr = require("./ocr");
+//   const stop = ocr.start({ intervalMs: 1000, screen: 0,
+//     onGold: ({ left, right }) => { ... },
+//     onError: e => { ... } });
+//   stop(); // detiene el bucle y libera el worker
 
 const path = require("path");
 const screenshot = require("screenshot-desktop");
 const { PNG } = require("pngjs");
 const { createWorker, PSM } = require("tesseract.js");
 
-// Regiones en FRACCIONES de la pantalla (funcionan a 1080p, 1440p y 4K si el juego llena
-// el monitor y el escalado de HUD esta por defecto). Ajustalas con agent/calibrate.js.
+// ---- Regiones del HUD, en FRACCIONES de la pantalla ----
+// Funcionan a 1080p, 1440p y 4K mientras el juego llene el monitor y el escalado de HUD
+// este por defecto. Si tu HUD esta escalado o el juego no ocupa toda la pantalla,
+// corre agent/calibrate.js y pega aqui los valores que te devuelva.
 const REGIONS = {
   left:  { left: 0.245, top: 0.004, width: 0.085, height: 0.040 },
   right: { left: 0.670, top: 0.004, width: 0.085, height: 0.040 },
 };
 
-const UPSCALE = 4;     // el texto del oro mide ~15 px; a 4x tesseract lo lee mucho mejor
-const THRESHOLD = 150; // luminancia a partir de la cual un pixel se considera texto (blanco)
+const UPSCALE = 4;      // el texto del oro mide ~15 px de alto; a 4x tesseract acierta mucho mas
+const THRESHOLD = 150;  // luminancia (0-255) a partir de la cual un pixel cuenta como texto
 
-// Recorta la region, la amplia por vecino mas cercano y la binariza en un solo paso.
-// Binarizar evita que el fondo del HUD (degradados, iconos) confunda al OCR.
+// ---- Preprocesado ----
+// Recorta, amplia por vecino mas cercano y binariza en un solo recorrido.
+// La binarizacion es lo que hace la diferencia: el fondo del HUD tiene degradados e iconos
+// que confunden al OCR, pero el texto del oro es casi blanco puro.
 function preprocess(src, rect) {
   const x0 = Math.round(rect.left * src.width);
   const y0 = Math.round(rect.top * src.height);
-  const w = Math.round(rect.width * src.width);
-  const h = Math.round(rect.height * src.height);
+  const w = Math.max(1, Math.round(rect.width * src.width));
+  const h = Math.max(1, Math.round(rect.height * src.height));
+
   const out = new PNG({ width: w * UPSCALE, height: h * UPSCALE });
 
   for (let y = 0; y < out.height; y++) {
@@ -44,7 +61,8 @@ function preprocess(src, rect) {
   return out;
 }
 
-// "12.3k" -> 12300 | "12,300" -> 12300 | "12300" -> 12300 | basura -> null
+// ---- Interpretacion del texto ----
+// "12.3k" -> 12300 | "12,300" -> 12300 | "12300" -> 12300 | "1 2.3k" -> 12300 | basura -> null
 function parseGold(text) {
   if (!text) return null;
   const s = String(text).replace(/\s+/g, "").replace(/[^0-9.,kK]/g, "");
@@ -58,9 +76,10 @@ function parseGold(text) {
   return Number.isFinite(n) ? n : null;
 }
 
-// Un oro valido esta entre 500 (inicio) y 300k (partidas muy largas).
+// Un oro plausible: entre 500 (oro inicial de un equipo) y 300k (partida eterna).
 const validGold = n => Number.isFinite(n) && n >= 500 && n <= 300000;
 
+// ---- Motor ----
 function start(opts = {}) {
   const intervalMs = opts.intervalMs || 1000;
   const screen = opts.screen || 0;
@@ -69,7 +88,7 @@ function start(opts = {}) {
 
   let stopped = false;
   let timer = null;
-  let busy = false;   // evita que dos lecturas se pisen si tesseract tarda mas que el intervalo
+  let busy = false;   // si tesseract tarda mas que el intervalo, se salta la lectura en vez de encolar
   let worker = null;
 
   async function init() {
@@ -95,7 +114,8 @@ function start(opts = {}) {
       const left = parseGold(leftTxt);
       const right = parseGold(rightTxt);
 
-      // Solo se publica si AMBOS lados son validos: un lado mal leido daria una ventaja falsa.
+      // Solo se publica si AMBOS lados son validos. Un lado mal leido inventaria una
+      // ventaja de oro falsa, que es peor que no mostrar nada y caer en la estimacion.
       if (validGold(left) && validGold(right)) onGold({ left, right });
     } catch (e) {
       onError(e);
@@ -108,7 +128,8 @@ function start(opts = {}) {
     try {
       await init();
     } catch (e) {
-      onError(e); // casi siempre: no pudo descargar eng.traineddata (necesita internet la 1a vez)
+      // Lo mas comun aqui: no pudo descargar eng.traineddata (la primera vez necesita internet).
+      onError(e);
       return;
     }
     if (stopped) return;
