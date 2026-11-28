@@ -4,19 +4,32 @@
 // y timers de objetivos (dragon/elder, bacuolarvas, heraldo, baron).
 //
 // ORO: la API NO entrega el oro de los equipos. Como este overlay es solo para espectador,
-// el oro se LEE del HUD de espectador con OCR (agent/ocr.js), que muestra el oro de ambos
-// equipos en la barra superior. Si el OCR no tiene una lectura reciente, se usa una
-// ESTIMACION por modelo de ingresos como respaldo (oro inicial + pasivo + CS + kills +
-// asistencias + torres + placas + inhibidores + epicos, con el valor de los items como suelo).
+// el oro se LEE del HUD de espectador con OCR (agent/ocr.js). Si el OCR no tiene una lectura
+// reciente, se usa una ESTIMACION por modelo de ingresos como respaldo.
 const https = require("https");
-const ocr = require("./ocr");
+
+// FIX: log se declara antes que todo para que no haya riesgo de TDZ.
+const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a);
+
+// FIX: el OCR es OPCIONAL. Si ocr.js no existe o no exporta start(), el agente arranca igual
+// y el oro se queda en la estimacion, en vez de caerse todo el proceso.
+let ocr = null;
+try {
+  ocr = require("./ocr");
+} catch (e) {
+  log("[InGame] ocr.js no disponible (" + (e.code || e.message) + "): el oro sera una estimacion.");
+}
+if (ocr && typeof ocr.start !== "function") {
+  log("[InGame] ocr.js no exporta start(): el oro sera una estimacion.");
+  ocr = null;
+}
 
 const STATS_PATH = "lolInGame/stats";
 const BUFF_SECONDS = { BARON: 180, ELDER: 150 }; // duracion de los buffs; ajustalos si cambia el parche
 
 // ---- OCR del oro (HUD de espectador) ----
 const OCR_CFG = {
-  enabled: process.env.LWO_OCR !== "0", // LWO_OCR=0 para desactivarlo
+  enabled: process.env.LWO_OCR !== "0" && !!ocr, // FIX: solo si el modulo esta disponible
   intervalMs: 1000,                     // una lectura por segundo
   maxAgeMs: 5000,                       // si la ultima lectura es mas vieja, se usa la estimacion
   swap: false,                          // true si en tu HUD el equipo azul (ORDER) sale a la derecha
@@ -112,8 +125,6 @@ const GOLD = {
     nexus: { global: 25, plates: 0 },
   },
 };
-
-const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a);
 
 function itemGold(items) {
   let total = 0;
@@ -400,9 +411,10 @@ function computeStats(d, memo = {}, opts = {}) {
 }
 
 // ---- OCR: arranca solo mientras hay partida, para no gastar CPU fuera de juego ----
+// FIX: siempre devuelve una funcion, y nunca lanza hacia arriba.
 function startOcr() {
   if (!OCR_CFG.enabled) {
-    log("[InGame] OCR desactivado (LWO_OCR=0): el oro sera una estimacion.");
+    log("[InGame] OCR desactivado: el oro sera una estimacion.");
     return () => {};
   }
 
@@ -412,26 +424,34 @@ function startOcr() {
   ocrState.warned = false;
   ocrState.startedAt = Date.now();
 
-  return ocr.start({
-    intervalMs: OCR_CFG.intervalMs,
-    screen: OCR_CFG.screen,
-    onGold(raw) {
-      const order = OCR_CFG.swap ? raw.right : raw.left;
-      const chaos = OCR_CFG.swap ? raw.left : raw.right;
-      ocrState.gold = { ORDER: order, CHAOS: chaos };
-      ocrState.at = Date.now();
-      if (!ocrState.ok) {
-        ocrState.ok = true;
-        log("[InGame] OCR de oro activo:", order, "/", chaos);
-      }
-    },
-    onError(e) {
-      if (ocrState.ok) {
-        ocrState.ok = false;
-        log("[InGame] OCR de oro interrumpido:", e.message);
-      }
-    },
-  });
+  try {
+    const stop = ocr.start({
+      intervalMs: OCR_CFG.intervalMs,
+      screen: OCR_CFG.screen,
+      onGold(raw) {
+        if (!raw) return;
+        const order = OCR_CFG.swap ? raw.right : raw.left;
+        const chaos = OCR_CFG.swap ? raw.left : raw.right;
+        if (!Number.isFinite(order) || !Number.isFinite(chaos)) return;
+        ocrState.gold = { ORDER: order, CHAOS: chaos };
+        ocrState.at = Date.now();
+        if (!ocrState.ok) {
+          ocrState.ok = true;
+          log("[InGame] OCR de oro activo:", order, "/", chaos);
+        }
+      },
+      onError(e) {
+        if (ocrState.ok) {
+          ocrState.ok = false;
+          log("[InGame] OCR de oro interrumpido:", (e && e.message) || e);
+        }
+      },
+    });
+    return typeof stop === "function" ? stop : () => {};
+  } catch (e) {
+    log("[InGame] No se pudo arrancar el OCR:", (e && e.message) || e);
+    return () => {};
+  }
 }
 
 // Devuelve la lectura de oro si sigue siendo reciente; si no, null (se usa la estimacion).
@@ -476,8 +496,30 @@ function startInGame(publisher, opts = {}) {
   const memo = {}; // correccion de oro por jugador; se reinicia sola al empezar otra partida
 
   const tick = async () => {
+    let live;
+    // FIX: el fallo de la API (fuera de partida) se maneja aparte del resto del tick.
     try {
-      const live = await fetchLive(port, host);
+      live = await fetchLive(port, host);
+    } catch (e) {
+      if (state !== "out") {
+        if (state === "in") log("[InGame] Partida terminada.");
+        state = "out";
+        noEventsSince = null;
+        noEventsWarned = false;
+        memo.bias = {}; memo.last = null;
+        seenEvents.clear();  // vuelve a registrar los eventos en la siguiente partida
+        seenTurrets.clear(); // y vuelve a loguear el mapeo de torres
+        if (typeof stopOcr === "function") stopOcr();
+        stopOcr = null;
+        ocrState.gold = null; ocrState.at = 0; ocrState.ok = false;
+        publisher.publish(STATS_PATH, null);
+      }
+      if (!stopped) timer = setTimeout(tick, interval);
+      return;
+    }
+
+    // FIX: de aqui en adelante ya hay partida. Cualquier error se loguea en vez de tragarselo.
+    try {
       const gameTime = Number(live && live.gameData && live.gameData.gameTime) || 0;
       const eventList = Array.isArray(live && live.events && live.events.Events) ? live.events.Events : [];
 
@@ -507,25 +549,20 @@ function startInGame(publisher, opts = {}) {
 
       const stats = computeStats(live, memo, { gold: freshOcrGold(), spectator });
       publisher.publish(STATS_PATH, stats);
-    } catch {
-      if (state !== "out") {
-        if (state === "in") log("[InGame] Partida terminada.");
-        state = "out";
-        noEventsSince = null;
-        noEventsWarned = false;
-        memo.bias = {}; memo.last = null;
-        seenEvents.clear();  // vuelve a registrar los eventos en la siguiente partida
-        seenTurrets.clear(); // y vuelve a loguear el mapeo de torres
-        if (stopOcr) { stopOcr(); stopOcr = null; }
-        ocrState.gold = null; ocrState.at = 0; ocrState.ok = false;
-        publisher.publish(STATS_PATH, null);
-      }
+    } catch (e) {
+      log("[InGame] Error en el tick:", (e && e.message) || e);
+      if (e && e.stack) console.log(e.stack);
     }
+
     if (!stopped) timer = setTimeout(tick, interval);
   };
 
   tick();
-  return () => { stopped = true; clearTimeout(timer); if (stopOcr) stopOcr(); };
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    if (typeof stopOcr === "function") stopOcr();
+  };
 }
 
 module.exports = { computeStats, startInGame, STATS_PATH };
