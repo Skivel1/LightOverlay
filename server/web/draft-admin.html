@@ -4,65 +4,277 @@
   <meta charset="utf-8">
   <title>Admin del Draft</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #0f1524; color: #e6e9f2; margin: 0; padding: 24px; }
-    h1 { font-size: 20px; margin: 0 0 4px; }
-    .sub { color: #8d95a8; font-size: 13px; margin-bottom: 18px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; max-width: 980px; }
-    fieldset { border: 1px solid #2a3556; border-radius: 8px; padding: 12px 14px 14px; }
-    legend { padding: 0 6px; color: #c8a14a; font-weight: 600; }
-    label { display: block; font-size: 12px; color: #9aa3b8; margin: 10px 0 3px; }
-    input, textarea { width: 100%; box-sizing: border-box; background: #0a0f1c; color: #e6e9f2; border: 1px solid #2a3556; border-radius: 5px; padding: 7px 9px; font: inherit; }
-    textarea { min-height: 62px; resize: vertical; }
+    :root {
+      --bg: #0b0f19;
+      --panel: #121827;
+      --panel-2: #0a0e17;
+      --border: #25304a;
+      --gold: #d4af37;
+      --text: #eef2fa;
+      --muted: #8b95ad;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text);
+      margin: 0; padding: 24px;
+    }
+    .topbar {
+      max-width: 1120px; margin: 0 auto 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px;
+    }
+    h1 { font-size: 20px; margin: 0 0 3px; display: flex; align-items: center; gap: 10px; }
+    .sub { color: var(--muted); font-size: 13px; }
+    .badge {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px;
+      padding: 3px 9px; border-radius: 99px; background: rgba(212, 175, 55, .15); color: var(--gold);
+      border: 1px solid rgba(212, 175, 55, .35);
+    }
+    .actions-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      background: #1a2338; color: var(--text); border: 1px solid #324163;
+      border-radius: 6px; padding: 8px 13px; font: inherit; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: background .15s, border-color .15s;
+    }
+    button:hover { background: #24304d; border-color: var(--gold); }
+    button.btn-gold { background: rgba(212, 175, 55, .18); border-color: var(--gold); color: #f6df8b; }
+    button.btn-gold:hover { background: rgba(212, 175, 55, .28); }
+    button.btn-sm { padding: 4px 9px; font-size: 12px; }
+
+    .grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 18px;
+      max-width: 1120px; margin: 0 auto;
+    }
+    fieldset {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px 16px 16px; margin: 0;
+    }
+    legend { padding: 0 8px; color: var(--gold); font-weight: 700; font-size: 14px; letter-spacing: .3px; }
     .full { grid-column: 1 / -1; }
-    .hint { font-size: 11px; color: #6f7893; margin-top: 3px; }
-    #status { font-size: 12px; margin-left: 10px; color: #c8a14a; }
-    code { background: #0a0f1c; padding: 1px 5px; border-radius: 4px; }
+
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+
+    label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; font-weight: 500; }
+    input, select, textarea {
+      width: 100%; background: var(--panel-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 13px;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
+    textarea { min-height: 54px; resize: vertical; }
+
+    /* Selector de paleta Worlds */
+    .theme-box {
+      display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; align-items: center;
+    }
+    .swatches {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px;
+    }
+    .swatch {
+      width: 34px; height: 34px; border-radius: 6px; border: 1px solid rgba(255,255,255,.25);
+      box-shadow: 0 2px 6px rgba(0,0,0,.4);
+    }
+    .swatch-info { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    .swatch-info strong { color: var(--text); display: block; font-size: 13px; }
+
+    /* Color picker + hex */
+    .color-combo { display: flex; gap: 8px; align-items: center; }
+    .color-combo input[type="color"] {
+      width: 44px; height: 36px; padding: 2px; cursor: pointer; flex: 0 0 44px;
+    }
+    .score-combo { display: flex; gap: 6px; align-items: center; }
+
+    /* Fearless picker visual */
+    .fl-search-wrap { position: relative; margin-top: 6px; }
+    .fl-results {
+      position: absolute; left: 0; right: 0; top: 100%; z-index: 20;
+      background: #0d1322; border: 1px solid var(--gold); border-radius: 6px;
+      max-height: 210px; overflow-y: auto; display: none; margin-top: 4px;
+      box-shadow: 0 10px 25px rgba(0,0,0,.6);
+    }
+    .fl-results.open { display: block; }
+    .fl-item {
+      display: flex; align-items: center; gap: 10px; padding: 6px 10px; cursor: pointer; font-size: 13px;
+    }
+    .fl-item:hover { background: #1c2640; }
+    .fl-item img { width: 28px; height: 28px; border-radius: 4px; object-fit: cover; }
+    .fl-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; min-height: 32px; }
+    .fl-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #172036; border: 1px solid #2e3d61; border-radius: 99px;
+      padding: 3px 9px 3px 4px; font-size: 12px; cursor: pointer;
+    }
+    .fl-chip:hover { border-color: #ef4444; background: #2b161d; }
+    .fl-chip img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
+    .fl-chip span { color: #f87171; font-weight: 700; margin-left: 2px; }
+
+    .hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+    code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
   </style>
 </head>
 <body>
-  <h1>Admin del Draft <span id="status">conectando…</span></h1>
-  <div class="sub">Los cambios se envían al instante a <code>draft.html</code>. Necesitas abrir esta página con el token de admin.</div>
+
+  <div class="topbar">
+    <div>
+      <h1>Admin del Draft <span class="badge" id="status">conectando…</span></h1>
+      <div class="sub">Cambios sincronizados en vivo con <code>draft.html</code>.</div>
+    </div>
+    <div class="actions-bar">
+      <button type="button" id="btnSwap" class="btn-gold" title="Intercambiar nombres, logos, colores, victorias y Fearless">⇄ Intercambiar Lados</button>
+      <button type="button" id="btnResetScores">↺ Reiniciar Victorias</button>
+      <button type="button" id="btnClearFearless">✕ Limpiar Fearless</button>
+    </div>
+  </div>
 
   <div class="grid">
-    <fieldset>
-      <legend>Equipo izquierdo</legend>
-      <label>Nombre</label><input data-k="leftTeamName">
-      <label>Logo (archivo en assets/teams/)</label><input data-k="leftTeamIcon" placeholder="team-left.png">
-      <label>Color</label><input data-k="leftTeamColor" placeholder="#3b82f6">
-      <label>Victorias</label><input data-k="leftTeamScore" type="number" min="0">
-      <label>Banner del pick (assets/champselectbanner/)</label><input data-k="leftPickBanner">
-    </fieldset>
-
-    <fieldset>
-      <legend>Equipo derecho</legend>
-      <label>Nombre</label><input data-k="rightTeamName">
-      <label>Logo (archivo en assets/teams/)</label><input data-k="rightTeamIcon" placeholder="team-right.png">
-      <label>Color</label><input data-k="rightTeamColor" placeholder="#e0463c">
-      <label>Victorias</label><input data-k="rightTeamScore" type="number" min="0">
-      <label>Banner del pick (assets/champselectbanner/)</label><input data-k="rightPickBanner">
-    </fieldset>
-
+    <!-- TEMA WORLDS -->
     <fieldset class="full">
-      <legend>Torneo</legend>
-      <label>Nombre del torneo (centro inferior)</label><input data-k="tournamentName" placeholder="NORTH CUP">
-      <label>Logo del torneo (opcional, assets/teams/; reemplaza el texto)</label><input data-k="tournamentLogo">
-      <label>Mejor de (BO)</label><input data-k="bestOf" type="number" min="1" max="7" placeholder="3">
-      <label>Parche</label><input data-k="patchInfo" placeholder="Patch 26.23">
-      <label>Versión de Data Dragon (vacío = la última)</label><input data-k="version" placeholder="16.23.1">
+      <legend>Tema Visual — Campeones de Worlds (2011–2025)</legend>
+      <div class="theme-box">
+        <div>
+          <label for="themeSelect">Selecciona la paleta de Skins de Worlds</label>
+          <select id="themeSelect" data-k="themePalette"></select>
+          <div class="hint">Define automáticamente el fondo, bordes, brillos y colores de acento en <code>draft.html</code>.</div>
+        </div>
+        <div class="swatches" id="themePreview">
+          <div class="swatch" id="swPrimary" title="Color Principal"></div>
+          <div class="swatch" id="swAccent" title="Color Acento"></div>
+          <div class="swatch" id="swBg" title="Fondo"></div>
+          <div class="swatch" id="swInk" title="Texto"></div>
+          <div class="swatch-info">
+            <strong id="swTitle">SKT T1 (2015)</strong>
+            <span id="swDesc">Rojo carmesí y oro imperial</span>
+          </div>
+        </div>
+      </div>
     </fieldset>
 
+    <!-- EQUIPO IZQUIERDO -->
     <fieldset>
-      <legend>Fearless – equipo izquierdo</legend>
-      <label>Campeones ya usados</label>
-      <textarea data-k="leftFearless" placeholder="Ahri, Zed, Lux"></textarea>
-      <div class="hint">Separados por coma. Acepta nombre o id (p. ej. <code>Dr. Mundo</code>).</div>
+      <legend>Equipo Izquierdo (Lado Azul)</legend>
+      <div class="row-2">
+        <div>
+          <label>Nombre / Tag</label>
+          <input data-k="leftTeamName" placeholder="T1">
+        </div>
+        <div>
+          <label>Victorias</label>
+          <div class="score-combo">
+            <input data-k="leftTeamScore" type="number" min="0" value="0">
+            <button type="button" class="btn-sm" data-add-score="leftTeamScore">+1</button>
+          </div>
+        </div>
+      </div>
+      <div class="row-2">
+        <div>
+          <label>Logo (assets/teams/)</label>
+          <input data-k="leftTeamIcon" placeholder="t1.png">
+        </div>
+        <div>
+          <label>Color de Franja (vacío = usa tema)</label>
+          <div class="color-combo">
+            <input type="color" id="pickerLeft" value="#C8102E">
+            <input data-k="leftTeamColor" id="hexLeft" placeholder="Auto (del tema)">
+          </div>
+        </div>
+      </div>
+      <label>Banner en turno de pick (assets/champselectbanner/)</label>
+      <input data-k="leftPickBanner" placeholder="left-banner.png">
     </fieldset>
 
+    <!-- EQUIPO DERECHO -->
     <fieldset>
-      <legend>Fearless – equipo derecho</legend>
-      <label>Campeones ya usados</label>
-      <textarea data-k="rightFearless" placeholder="Yasuo, Leona"></textarea>
-      <div class="hint">Se muestran solo cuando hay al menos uno.</div>
+      <legend>Equipo Derecho (Lado Rojo)</legend>
+      <div class="row-2">
+        <div>
+          <label>Nombre / Tag</label>
+          <input data-k="rightTeamName" placeholder="GEN">
+        </div>
+        <div>
+          <label>Victorias</label>
+          <div class="score-combo">
+            <input data-k="rightTeamScore" type="number" min="0" value="0">
+            <button type="button" class="btn-sm" data-add-score="rightTeamScore">+1</button>
+          </div>
+        </div>
+      </div>
+      <div class="row-2">
+        <div>
+          <label>Logo (assets/teams/)</label>
+          <input data-k="rightTeamIcon" placeholder="geng.png">
+        </div>
+        <div>
+          <label>Color de Franja (vacío = usa tema)</label>
+          <div class="color-combo">
+            <input type="color" id="pickerRight" value="#C9A227">
+            <input data-k="rightTeamColor" id="hexRight" placeholder="Auto (del tema)">
+          </div>
+        </div>
+      </div>
+      <label>Banner en turno de pick (assets/champselectbanner/)</label>
+      <input data-k="rightPickBanner" placeholder="right-banner.png">
+    </fieldset>
+
+    <!-- TORNEO Y SERIE -->
+    <fieldset class="full">
+      <legend>Torneo y Formato de Serie</legend>
+      <div class="row-3">
+        <div>
+          <label>Nombre del torneo (centro superior)</label>
+          <input data-k="tournamentName" placeholder="WORLDS 2026">
+        </div>
+        <div>
+          <label>Logo del torneo (assets/teams/)</label>
+          <input data-k="tournamentLogo" placeholder="worlds.png">
+        </div>
+        <div>
+          <label>Formato (Mejor de / BO)</label>
+          <select data-k="bestOf">
+            <option value="1">BO1 (1 partida)</option>
+            <option value="3" selected>BO3 (Mejor de 3)</option>
+            <option value="5">BO5 (Mejor de 5)</option>
+            <option value="7">BO7 (Mejor de 7)</option>
+          </select>
+        </div>
+      </div>
+      <div class="row-2">
+        <div>
+          <label>Parche mostrado</label>
+          <input data-k="patchInfo" placeholder="PATCH 26.23">
+        </div>
+        <div>
+          <label>Versión de Data Dragon (vacío = última)</label>
+          <input data-k="version" placeholder="16.23.1">
+        </div>
+      </div>
+    </fieldset>
+
+    <!-- FEARLESS IZQUIERDO -->
+    <fieldset>
+      <legend>Fearless Draft – Equipo Izquierdo</legend>
+      <label>Buscar y agregar campeón</label>
+      <div class="fl-search-wrap">
+        <input type="text" class="fl-search" data-target="leftFearless" placeholder="Escribe un campeón (ej. Ahri, Lee Sin, Azir)…">
+        <div class="fl-results" id="res-leftFearless"></div>
+      </div>
+      <div class="fl-chips" id="chips-leftFearless"></div>
+      <label>Lista sincronizada (editable manualmente)</label>
+      <textarea data-k="leftFearless" id="ta-leftFearless" placeholder="Ahri, Zed, Lux"></textarea>
+    </fieldset>
+
+    <!-- FEARLESS DERECHO -->
+    <fieldset>
+      <legend>Fearless Draft – Equipo Derecho</legend>
+      <label>Buscar y agregar campeón</label>
+      <div class="fl-search-wrap">
+        <input type="text" class="fl-search" data-target="rightFearless" placeholder="Escribe un campeón (ej. Orianna, Vi, K'Sante)…">
+        <div class="fl-results" id="res-rightFearless"></div>
+      </div>
+      <div class="fl-chips" id="chips-rightFearless"></div>
+      <label>Lista sincronizada (editable manualmente)</label>
+      <textarea data-k="rightFearless" id="ta-rightFearless" placeholder="Yasuo, Leona"></textarea>
     </fieldset>
   </div>
 
